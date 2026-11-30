@@ -1,4 +1,4 @@
-/* CRONO-WEB (PWA v1.2.0) Stylesheet */
+/* CRONO-WEB (PWA v1.2.1) Stylesheet */
 :root {
   --primary: #1a73e8;
   --primary-hover: #1557b0;
@@ -1296,6 +1296,25 @@ thead th.sticky-col-2,
 }
 
 .btn-whatsapp.disabled {
+  background-color: #cbd5e1;
+  border-color: #cbd5e1;
+  color: #64748b;
+  cursor: not-allowed;
+  pointer-events: auto;
+}
+
+.btn-whatsapp-emergencia {
+  background-color: #ea580c;
+  color: #ffffff;
+  border-color: #c2410c;
+}
+
+.btn-whatsapp-emergencia:hover {
+  background-color: #c2410c;
+  color: #ffffff;
+}
+
+.btn-whatsapp-emergencia.disabled {
   background-color: #cbd5e1;
   border-color: #cbd5e1;
   color: #64748b;

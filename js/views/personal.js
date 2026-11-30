@@ -1,6 +1,6 @@
 // views/personal.js - Base de Personal con Vista Tabla/Tarjetas, Detalle con WhatsApp y Selector de Categorías
 import { parseFechaISO } from '../engine_turnos.js';
-import { getSupabaseClient } from '../supabase.js';
+import { getSupabaseClient, getSession } from '../supabase.js';
 import { habilitarOcultarLegajoEnScroll } from '../combobox.js';
 
 /**
@@ -47,6 +47,24 @@ export function normalizarTelefonoWhatsApp(celular) {
   }
 
   return digits;
+}
+
+/**
+ * Construye el mensaje prearmado para contactar por WhatsApp al contacto de emergencia.
+ * @param {Object} agente
+ * @param {string} usuarioNombre
+ * @returns {string}
+ */
+export function construirMensajeWhatsAppEmergencia(agente, usuarioNombre) {
+  const nombreContacto = String(agente?.nombre_contacto || '').trim();
+  const nombrePersonal = [agente?.nombre, agente?.apellido]
+    .map(v => String(v || '').trim())
+    .filter(Boolean)
+    .join(' ');
+  const nombreUsuario = String(usuarioNombre || '').trim() || 'CRONO';
+  const saludo = nombreContacto ? `Hola ${nombreContacto},` : 'Hola,';
+
+  return `${saludo} ${nombrePersonal} dejó tu número como contacto de emergencia. Soy ${nombreUsuario}`;
 }
 
 export class PersonalView {
@@ -125,9 +143,12 @@ export class PersonalView {
             <!-- Poblado dinámicamente -->
           </div>
           <div class="modal-footer" style="justify-content: space-between; flex-wrap: wrap;">
-            <div style="display: flex; gap: 8px; align-items: center;">
+            <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
               <a id="btn-detalle-whatsapp" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-whatsapp" style="text-decoration: none;">
                 💬 WhatsApp
+              </a>
+              <a id="btn-detalle-whatsapp-emergencia" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-whatsapp-emergencia" style="text-decoration: none;">
+                🚨 WhatsApp Emergencia
               </a>
             </div>
             <div style="display: flex; gap: 8px; align-items: center;">
@@ -214,25 +235,31 @@ export class PersonalView {
                 <input type="text" id="pers-form-celular" placeholder="Ej: 341-1555555">
               </div>
               <div class="form-group">
-                <label>Teléfono Emergencia:</label>
-                <input type="text" id="pers-form-emergencia" placeholder="Contacto de auxilio">
+                <label>Contacto Emergencia (Nombre):</label>
+                <input type="text" id="pers-form-nombre-contacto" placeholder="Ej: María (esposa)">
               </div>
             </div>
 
             <div class="form-row">
               <div class="form-group">
+                <label>Teléfono Emergencia:</label>
+                <input type="text" id="pers-form-emergencia" placeholder="Teléfono de auxilio">
+              </div>
+              <div class="form-group">
                 <label>Email:</label>
                 <input type="text" id="pers-form-mail" placeholder="usuario@empresa.com.ar">
               </div>
+            </div>
+
+            <div class="form-row">
               <div class="form-group">
                 <label>Localidad:</label>
                 <input type="text" id="pers-form-localidad" placeholder="Rosario, etc.">
               </div>
-            </div>
-
-            <div class="form-group">
-              <label>Domicilio:</label>
-              <input type="text" id="pers-form-domicilio" placeholder="Calle y número">
+              <div class="form-group">
+                <label>Domicilio:</label>
+                <input type="text" id="pers-form-domicilio" placeholder="Calle y número">
+              </div>
             </div>
 
             <div class="form-group" style="margin-top: 6px;">
@@ -548,6 +575,7 @@ export class PersonalView {
     const titulo = this.container.querySelector("#modal-detalle-pers-titulo");
     const body = this.container.querySelector("#modal-detalle-pers-body");
     const btnWa = this.container.querySelector("#btn-detalle-whatsapp");
+    const btnWaEmerg = this.container.querySelector("#btn-detalle-whatsapp-emergencia");
     const btnEditar = this.container.querySelector("#btn-detalle-editar");
 
     const leg = String(agente.legajo || '').trim();
@@ -607,6 +635,10 @@ export class PersonalView {
             <span class="detalle-value">${agente.celular || '—'}</span>
           </div>
           <div class="detalle-item">
+            <span class="detalle-label">Contacto Emergencia</span>
+            <span class="detalle-value">${agente.nombre_contacto || '—'}</span>
+          </div>
+          <div class="detalle-item">
             <span class="detalle-label">Teléfono Emergencia</span>
             <span class="detalle-value">${agente.telefono_emergencia || '—'}</span>
           </div>
@@ -626,7 +658,7 @@ export class PersonalView {
       `;
     }
 
-    // Configurar botón de WhatsApp
+    // Configurar botón de WhatsApp del agente
     if (btnWa) {
       const telNorm = normalizarTelefonoWhatsApp(agente.celular);
       if (telNorm) {
@@ -641,6 +673,29 @@ export class PersonalView {
         btnWa.setAttribute("aria-disabled", "true");
         btnWa.title = "Sin número de celular registrado";
         btnWa.onclick = (e) => e.preventDefault();
+      }
+    }
+
+    // Configurar botón de WhatsApp del contacto de emergencia con mensaje prearmado
+    if (btnWaEmerg) {
+      const telEmergNorm = normalizarTelefonoWhatsApp(agente.telefono_emergencia);
+      if (telEmergNorm) {
+        const session = getSession();
+        const usuarioNombre = (session && (session.nombre_completo || session.username))
+          ? String(session.nombre_completo || session.username).trim()
+          : 'CRONO';
+        const mensajeEmerg = construirMensajeWhatsAppEmergencia(agente, usuarioNombre);
+        btnWaEmerg.href = `https://wa.me/${telEmergNorm}?text=${encodeURIComponent(mensajeEmerg)}`;
+        btnWaEmerg.classList.remove("disabled");
+        btnWaEmerg.removeAttribute("aria-disabled");
+        btnWaEmerg.title = `Escribir por WhatsApp al contacto de emergencia (${agente.nombre_contacto || agente.telefono_emergencia})`;
+        btnWaEmerg.onclick = null;
+      } else {
+        btnWaEmerg.href = "#";
+        btnWaEmerg.classList.add("disabled");
+        btnWaEmerg.setAttribute("aria-disabled", "true");
+        btnWaEmerg.title = "Sin teléfono de emergencia registrado";
+        btnWaEmerg.onclick = (e) => e.preventDefault();
       }
     }
 
@@ -674,6 +729,7 @@ export class PersonalView {
     const inpEmp = this.container.querySelector("#pers-form-ingreso-empresa");
     const inpPct = this.container.querySelector("#pers-form-ingreso-pct");
     const inpCel = this.container.querySelector("#pers-form-celular");
+    const inpNomContacto = this.container.querySelector("#pers-form-nombre-contacto");
     const inpEmerg = this.container.querySelector("#pers-form-emergencia");
     const inpMail = this.container.querySelector("#pers-form-mail");
     const inpLoc = this.container.querySelector("#pers-form-localidad");
@@ -731,6 +787,7 @@ export class PersonalView {
       inpEmp.value = parseFechaISO(agente.ingreso_empresa);
       inpPct.value = parseFechaISO(agente.ingreso_pct);
       inpCel.value = agente.celular || "";
+      if (inpNomContacto) inpNomContacto.value = agente.nombre_contacto || "";
       inpEmerg.value = agente.telefono_emergencia || "";
       inpMail.value = agente.mail || "";
       inpLoc.value = agente.localidad || "";
@@ -750,6 +807,7 @@ export class PersonalView {
       inpEmp.value = "";
       inpPct.value = "";
       inpCel.value = "";
+      if (inpNomContacto) inpNomContacto.value = "";
       inpEmerg.value = "";
       inpMail.value = "";
       inpLoc.value = "";
@@ -772,6 +830,7 @@ export class PersonalView {
     const inpEmp = this.container.querySelector("#pers-form-ingreso-empresa");
     const inpPct = this.container.querySelector("#pers-form-ingreso-pct");
     const inpCel = this.container.querySelector("#pers-form-celular");
+    const inpNomContacto = this.container.querySelector("#pers-form-nombre-contacto");
     const inpEmerg = this.container.querySelector("#pers-form-emergencia");
     const inpMail = this.container.querySelector("#pers-form-mail");
     const inpLoc = this.container.querySelector("#pers-form-localidad");
@@ -803,6 +862,7 @@ export class PersonalView {
       ingreso_empresa: inpEmp.value || null,
       ingreso_pct: inpPct.value || null,
       celular: inpCel.value.trim() || null,
+      nombre_contacto: inpNomContacto ? (inpNomContacto.value.trim() || null) : null,
       telefono_emergencia: inpEmerg.value.trim() || null,
       mail: inpMail.value.trim() || null,
       localidad: inpLoc.value.trim() || null,

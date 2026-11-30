@@ -1,4 +1,4 @@
-# CRONO-WEB (v1.2.0) — Progressive Web App (PWA)
+# CRONO-WEB (v1.2.1) — Progressive Web App (PWA)
 
 Versión Web Progresiva de **CRONO-PCT**, diseñada para ser alojada como sitio estático directamente en **GitHub Pages** y conectada en tiempo real a la base de datos **Supabase**.
 
@@ -11,7 +11,7 @@ Versión Web Progresiva de **CRONO-PCT**, diseñada para ser alojada como sitio 
    - Cliente oficial `@supabase/supabase-js` (v2) cargado vía CDN ESM.
 2. **PWA Instalable (Mobile & Desktop)**:
    - `manifest.json` e íconos (`192x192` y `512x512`).
-   - `sw.js` (Service Worker `v1.2.0`) con cacheo de App Shell y consulta offline desde `localStorage`.
+   - `sw.js` (Service Worker `v1.2.1`) con cacheo de App Shell y consulta offline desde `localStorage`.
    - Botón `"📲 Instalar App"` interactivo.
 3. **Diseño Adaptativo (Mobile-First + Desktop)**:
    - Barra de navegación inferior táctil (*Bottom Navigation Bar*) en celular.
