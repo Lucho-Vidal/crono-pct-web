@@ -165,15 +165,20 @@ export class SabanaView {
     const cantDias = new Date(anio, mes, 0).getDate();
     const dias = [];
     const diasSemana = ["dom", "lun", "mar", "mié", "jue", "vie", "sáb"];
+    const inicialesSemana = ["D", "L", "M", "X", "J", "V", "S"];
 
     for (let d = 1; d <= cantDias; d++) {
       const fecha = new Date(anio, mes - 1, d);
+      const dow = fecha.getDay();
       const diaNum = String(d).padStart(2, '0');
       const mesNum = String(mes).padStart(2, '0');
       const iso = `${anio}-${mesNum}-${diaNum}`;
       dias.push({
         numero: diaNum,
-        nombre: diasSemana[fecha.getDay()],
+        fechaCompleta: `${diaNum}/${mesNum}/${anio}`,
+        nombre: diasSemana[dow],
+        inicial: inicialesSemana[dow],
+        esFinDeSemana: dow === 0 || dow === 6,
         iso: iso,
         esHoy: this.esHoy(iso)
       });
@@ -218,6 +223,16 @@ export class SabanaView {
       agentes = agentes.filter(p => this.filtroPersonal.includes(String(p.legajo).trim()));
     }
 
+    // Ordenar por orden_sabana ascendente (igual que CRONO Desktop), desempatando por apellido/nombre
+    agentes.sort((a, b) => {
+      const oa = a.orden_sabana != null ? Number(a.orden_sabana) : 999999;
+      const ob = b.orden_sabana != null ? Number(b.orden_sabana) : 999999;
+      if (oa !== ob) return oa - ob;
+      const nomA = `${a.apellido || ''} ${a.nombre || ''}`.toLowerCase();
+      const nomB = `${b.apellido || ''} ${b.nombre || ''}`.toLowerCase();
+      return nomA.localeCompare(nomB);
+    });
+
     return agentes;
   }
 
@@ -228,37 +243,77 @@ export class SabanaView {
     const dias = this.obtenerDiasDelMes(this.anioActual, this.mesActual);
     const agentes = this.obtenerAgentesFiltrados();
 
+    const obtenerEtiquetaGrupo = (ag) => {
+      if (!ag.grupo_sap_actual) return '—';
+      const turno = this.store.turnos.get(ag.grupo_sap_actual);
+      return (turno && turno.etiqueta_corta) ? turno.etiqueta_corta : ag.grupo_sap_actual;
+    };
+
     let html = `
-      <table class="data-table sabana-table">
+      <table class="data-table sabana-table sabana-vertical">
         <thead>
-          <!-- Fila 1: Días de la semana -->
-          <tr>
-            <th class="sticky-col-1">Día</th>
-            <th class="sticky-col-2">Sector / Grupo</th>
-            ${dias.map(d => `<th class="col-dia-nombre ${d.esHoy ? 'col-hoy' : ''}">${d.nombre}</th>`).join('')}
+          <!-- Fila 1: Legajos de agentes -->
+          <tr class="sabana-head-row-legajo">
+            <th class="sticky-col-1 col-fecha-head">
+              <span class="fecha-completa">Fecha</span>
+              <span class="fecha-corta">F</span>
+            </th>
+            <th class="sticky-col-2 col-dia-head">
+              <span class="dia-completo">Legajo</span>
+              <span class="dia-inicial">Leg</span>
+            </th>
+            ${agentes.map(ag => {
+              const leg = String(ag.legajo).trim();
+              return `<th class="col-agente-legajo" title="${ag.apellido}, ${ag.nombre} (${ag.sector_actual || ''} - ${ag.grupo_sap_actual || ''})">${leg}</th>`;
+            }).join('')}
           </tr>
-          <!-- Fila 2: Números de fecha -->
-          <tr>
-            <th class="sticky-col-1">Legajo</th>
-            <th class="sticky-col-2">Apellido y Nombre</th>
-            ${dias.map(d => `<th class="col-dia-numero ${d.esHoy ? 'col-hoy' : ''}">${d.numero}</th>`).join('')}
+          <!-- Fila 2: Apellido y Nombre de agentes -->
+          <tr class="sabana-head-row-nombre">
+            <th class="sticky-col-1 col-fecha-head"></th>
+            <th class="sticky-col-2 col-dia-head">
+              <span class="dia-completo">Día</span>
+              <span class="dia-inicial">D</span>
+            </th>
+            ${agentes.map(ag => `
+              <th class="col-agente-nombre" title="${ag.apellido}, ${ag.nombre} (${ag.sector_actual || ''} - ${ag.grupo_sap_actual || ''})">
+                <b>${ag.apellido}</b><br><span class="agente-nom-completo">${ag.nombre}</span><span class="agente-nom-sub">${ag.nombre ? ag.nombre[0] + '.' : ''}</span>
+              </th>
+            `).join('')}
+          </tr>
+          <!-- Fila 3: Grupo SAP / Sector -->
+          <tr class="sabana-head-row-grupo">
+            <th class="sticky-col-1 col-fecha-head"></th>
+            <th class="sticky-col-2 col-dia-head">
+              <span class="dia-completo">Grupo</span>
+              <span class="dia-inicial">G</span>
+            </th>
+            ${agentes.map(ag => `
+              <th class="col-agente-grupo" title="Turno SAP: ${ag.grupo_sap_actual || '—'} · Sector: ${ag.sector_actual || '—'}">
+                ${obtenerEtiquetaGrupo(ag)}
+              </th>
+            `).join('')}
           </tr>
         </thead>
         <tbody>
     `;
 
     if (agentes.length === 0) {
-      html += `<tr><td colspan="${dias.length + 2}" style="text-align: center; padding: 30px; color: var(--text-muted);">No se encontraron agentes activos con los filtros seleccionados.</td></tr>`;
+      html += `<tr><td colspan="2" style="text-align: center; padding: 30px; color: var(--text-muted);">No se encontraron agentes activos con los filtros seleccionados.</td></tr>`;
     } else {
-      agentes.forEach(ag => {
-        const leg = String(ag.legajo).trim();
+      dias.forEach(d => {
+        const hoyClass = d.esHoy ? 'col-hoy' : '';
         html += `
-          <tr>
-            <td class="sticky-col-1" style="font-weight: 700;">${leg}</td>
-            <td class="sticky-col-2" title="${ag.apellido}, ${ag.nombre} (${ag.sector_actual || ''} - ${ag.grupo_sap_actual || ''})">
-              <b>${ag.apellido}</b>, <span class="agente-nom-completo">${ag.nombre}</span><span class="agente-nom-sub">${ag.nombre ? ag.nombre[0] + '.' : ''}</span>
+          <tr class="${d.esHoy ? 'fila-hoy' : ''} ${d.esFinDeSemana ? 'fila-finde' : ''}" data-fecha="${d.iso}">
+            <td class="sticky-col-1 col-fecha ${hoyClass}" title="${d.fechaCompleta}">
+              <span class="fecha-completa">${d.fechaCompleta}</span>
+              <span class="fecha-corta">${d.numero}</span>
             </td>
-            ${dias.map(d => {
+            <td class="sticky-col-2 col-dia-semana ${hoyClass}" title="${d.nombre}">
+              <span class="dia-completo">${d.nombre}</span>
+              <span class="dia-inicial">${d.inicial}</span>
+            </td>
+            ${agentes.map(ag => {
+              const leg = String(ag.legajo).trim();
               const celda = calcularCelda(leg, d.iso, this.store);
               const isSelected = this.celdasSeleccionadas.has(`${leg}|${d.iso}`);
               const novId = celda.novedad ? celda.novedad.id : '';
@@ -268,7 +323,7 @@ export class SabanaView {
                     data-fecha="${d.iso}"
                     data-novedad-id="${novId}"
                     style="background-color: ${celda.bg}; color: #0f172a;"
-                    title="${ag.apellido}: ${d.iso} - ${celda.texto || 'Sin asignar'}${celda.novedad ? ' (Doble clic para editar novedad)' : ''}">
+                    title="${ag.apellido}: ${d.fechaCompleta} (${d.nombre}) - ${celda.texto || 'Sin asignar'}${celda.novedad ? ' (Doble clic para editar novedad)' : ''}">
                   ${celda.texto || ''}
                 </td>
               `;
@@ -464,32 +519,30 @@ export class SabanaView {
 
     this.renderTabla();
 
-    // Scroll horizontal hacia la columna de hoy
+    // Scroll vertical hacia la fila de hoy
     setTimeout(() => {
-      const celdaHoy = this.container.querySelector(".col-hoy");
-      if (celdaHoy) {
-        celdaHoy.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+      const filaHoy = this.container.querySelector(".fila-hoy") || this.container.querySelector(".col-hoy");
+      if (filaHoy) {
+        filaHoy.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
       }
     }, 100);
   }
 
-  seleccionarRangoEnFila(row, fStart, fEnd, mantenerPrevios = false) {
-    if (!row) return;
+  seleccionarRangoEnColumna(legajo, fStart, fEnd, mantenerPrevios = false) {
+    if (!legajo) return;
     const f1 = fStart < fEnd ? fStart : fEnd;
     const f2 = fStart < fEnd ? fEnd : fStart;
-    const leg = this.dragStartLegajo || row.querySelector('.celda-sabana')?.dataset.legajo;
-    if (!leg) return;
 
     if (!mantenerPrevios) {
       this.celdasSeleccionadas.clear();
       this.container.querySelectorAll(".celda-sabana.selected").forEach(el => el.classList.remove("selected"));
     }
 
-    const celdasFila = row.querySelectorAll('.celda-sabana');
-    celdasFila.forEach(rc => {
+    const celdasCol = this.container.querySelectorAll(`.celda-sabana[data-legajo="${legajo}"]`);
+    celdasCol.forEach(rc => {
       const rf = rc.dataset.fecha;
       if (rf >= f1 && rf <= f2) {
-        this.celdasSeleccionadas.add(`${leg}|${rf}`);
+        this.celdasSeleccionadas.add(`${legajo}|${rf}`);
         rc.classList.add('selected');
       }
     });
@@ -513,7 +566,7 @@ export class SabanaView {
         if (e.shiftKey && this.lastSelectedKey) {
           const [lastLeg, lastFec] = this.lastSelectedKey.split('|');
           if (lastLeg === leg) {
-            this.seleccionarRangoEnFila(c.closest('tr'), lastFec, fec, e.ctrlKey);
+            this.seleccionarRangoEnColumna(leg, lastFec, fec, e.ctrlKey);
           } else {
             this.celdasSeleccionadas.add(key);
             c.classList.add("selected");
@@ -537,24 +590,21 @@ export class SabanaView {
         this.actualizarContadorSeleccion();
       });
 
-      // 2. Mouseenter: Arrastre interactivo en la fila del agente
-      c.addEventListener("mouseenter", (e) => {
+      // 2. Mouseenter: Arrastre interactivo vertical en la columna del agente
+      c.addEventListener("mouseenter", () => {
         if (!this.isDragging || !this.dragStartLegajo) return;
 
         const leg = c.dataset.legajo;
         const fec = c.dataset.fecha;
 
         if (leg === this.dragStartLegajo) {
-          const row = c.closest('tr');
-          if (row) {
-            this.seleccionarRangoEnFila(row, this.dragStartFecha, fec, false);
-          }
+          this.seleccionarRangoEnColumna(leg, this.dragStartFecha, fec, false);
         }
         this.actualizarContadorSeleccion();
       });
 
       // 3. Touch Support para móviles y tablets
-      c.addEventListener("touchstart", (e) => {
+      c.addEventListener("touchstart", () => {
         const leg = c.dataset.legajo;
         const fec = c.dataset.fecha;
         this.touchStartCell = { leg, fec, el: c };
@@ -565,11 +615,8 @@ export class SabanaView {
         const touch = e.touches[0];
         const target = document.elementFromPoint(touch.clientX, touch.clientY);
         if (target && target.classList.contains("celda-sabana") && target.dataset.legajo === this.touchStartCell.leg) {
-          const row = target.closest('tr');
-          if (row) {
-            this.seleccionarRangoEnFila(row, this.touchStartCell.fec, target.dataset.fecha, false);
-            this.actualizarContadorSeleccion();
-          }
+          this.seleccionarRangoEnColumna(this.touchStartCell.leg, this.touchStartCell.fec, target.dataset.fecha, false);
+          this.actualizarContadorSeleccion();
         }
       }, { passive: true });
 

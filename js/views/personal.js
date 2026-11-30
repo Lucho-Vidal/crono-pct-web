@@ -1,7 +1,53 @@
-// views/personal.js - Base de Personal con Selector Oficial de Categorías y Sticky Columns
+// views/personal.js - Base de Personal con Vista Tabla/Tarjetas, Detalle con WhatsApp y Selector de Categorías
 import { parseFechaISO } from '../engine_turnos.js';
 import { getSupabaseClient } from '../supabase.js';
 import { habilitarOcultarLegajoEnScroll } from '../combobox.js';
+
+/**
+ * Normaliza un número de celular (con soporte para formatos argentinos)
+ * al formato internacional requerido por https://wa.me/<numero>.
+ * @param {string|null|undefined} celular
+ * @returns {string} Dígitos listos para wa.me o cadena vacía si no es válido.
+ */
+export function normalizarTelefonoWhatsApp(celular) {
+  let digits = String(celular || '').replace(/\D/g, '');
+  if (!digits || digits.length < 7) return '';
+
+  if (digits.startsWith('00')) {
+    digits = digits.slice(2);
+  }
+
+  // Ya tiene formato internacional móvil argentino (+54 9 ...)
+  if (digits.startsWith('549') && digits.length >= 12) {
+    return digits;
+  }
+
+  // Formato con código país 54 sin el 9 móvil
+  if (digits.startsWith('54')) {
+    let rest = digits.slice(2);
+    if (rest.startsWith('0')) rest = rest.slice(1);
+    if (rest.length === 12) {
+      rest = rest.replace(/^(\d{2,4})15(\d{6,8})$/, '$1$2');
+    }
+    if (rest.length === 10) {
+      return `549${rest}`;
+    }
+    return `54${rest}`;
+  }
+
+  // Formato local argentino (con o sin 0 inicial y con o sin prefijo 15)
+  if (digits.startsWith('0')) {
+    digits = digits.slice(1);
+  }
+  if (digits.length === 12) {
+    digits = digits.replace(/^(\d{2,4})15(\d{6,8})$/, '$1$2');
+  }
+  if (digits.length === 10) {
+    return `549${digits}`;
+  }
+
+  return digits;
+}
 
 export class PersonalView {
   constructor(container, store) {
@@ -12,18 +58,20 @@ export class PersonalView {
     this.filtroSector = "TODOS";
     this.filtroGrupo = "TODOS";
     this.mostrarInactivos = false;
+    this.vistaTarjetas = window.innerWidth <= 768;
 
     this.columnaOrden = "orden_sabana";
     this.ordenAscendente = true;
 
     this.agenteEnEdicion = null;
+    this.agenteEnDetalle = null;
 
     this.init();
   }
 
   init() {
     this.renderLayout();
-    this.renderTabla();
+    this.renderTablaOCards();
     this.attachEvents();
   }
 
@@ -52,13 +100,42 @@ export class PersonalView {
               <input type="checkbox" id="chk-pers-inactivos" ${this.mostrarInactivos ? 'checked' : ''}>
               Ver Inactivos
             </label>
+            <button class="btn btn-secondary" id="btn-pers-toggle-vista">${this.vistaTarjetas ? '📊 Tabla' : '📱 Tarjetas'}</button>
             <button class="btn btn-primary" id="btn-pers-nuevo">➕ Alta Agente</button>
           </div>
         </div>
       </div>
 
-      <div class="table-container" id="pers-table-container">
+      <div class="table-container" id="pers-table-container" style="${this.vistaTarjetas ? 'display: none;' : ''}">
         <!-- Tabla con Sticky Columns -->
+      </div>
+
+      <div class="cards-container" id="pers-cards-container" style="${this.vistaTarjetas ? 'display: flex;' : 'display: none;'}">
+        <!-- Tarjetas de Personal -->
+      </div>
+
+      <!-- Modal Detalle de Personal (Solo Lectura + WhatsApp + Acceso a Edición) -->
+      <div class="modal-overlay" id="modal-detalle-personal">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h3 id="modal-detalle-pers-titulo">Detalle del Agente</h3>
+            <button class="btn-icon" id="btn-cerrar-modal-detalle-personal">✖</button>
+          </div>
+          <div class="modal-body" id="modal-detalle-pers-body">
+            <!-- Poblado dinámicamente -->
+          </div>
+          <div class="modal-footer" style="justify-content: space-between; flex-wrap: wrap;">
+            <div style="display: flex; gap: 8px; align-items: center;">
+              <a id="btn-detalle-whatsapp" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-whatsapp" style="text-decoration: none;">
+                💬 WhatsApp
+              </a>
+            </div>
+            <div style="display: flex; gap: 8px; align-items: center;">
+              <button class="btn btn-primary" id="btn-detalle-editar">✏️ Editar</button>
+              <button class="btn btn-secondary" id="btn-cerrar-detalle-footer">Cerrar</button>
+            </div>
+          </div>
+        </div>
       </div>
 
       <!-- Modal Alta / Edición de Personal -->
@@ -242,11 +319,17 @@ export class PersonalView {
   }
 
   renderTabla() {
+    this.renderTablaOCards();
+  }
+
+  renderTablaOCards() {
     const tableCont = this.container.querySelector("#pers-table-container");
-    if (!tableCont) return;
+    const cardsCont = this.container.querySelector("#pers-cards-container");
+    if (!tableCont || !cardsCont) return;
 
     const lista = this.obtenerAgentesFiltradosYOrdenados();
 
+    // 1. Render Tabla
     let html = `
       <table class="data-table personal-table">
         <thead>
@@ -279,7 +362,7 @@ export class PersonalView {
         const leg = String(p.legajo).trim();
         const activo = p.activo !== false;
         html += `
-          <tr style="${!activo ? 'opacity: 0.6; background-color: #f1f5f9;' : ''}">
+          <tr class="fila-personal-clickable" data-legajo="${leg}" style="${!activo ? 'opacity: 0.6; background-color: #f1f5f9;' : ''}">
             <td class="sticky-col-1" style="font-weight: 700;">${leg}</td>
             <td class="sticky-col-2"><b>${p.apellido}</b>, ${p.nombre}</td>
             <td>${p.categoria || '—'}</td>
@@ -300,7 +383,7 @@ export class PersonalView {
               </span>
             </td>
             <td style="text-align: center; white-space: nowrap;">
-              <button class="btn btn-secondary btn-pill btn-editar-agente" data-legajo="${leg}">✏️ Editar</button>
+              <button class="btn btn-secondary btn-pill btn-ver-agente" data-legajo="${leg}">👁️ Ver</button>
             </td>
           </tr>
         `;
@@ -310,6 +393,42 @@ export class PersonalView {
     html += `</tbody></table>`;
     tableCont.innerHTML = html;
     habilitarOcultarLegajoEnScroll(tableCont);
+
+    // 2. Render Tarjetas (Cards)
+    let htmlCards = "";
+    if (lista.length === 0) {
+      htmlCards = `<div style="text-align: center; padding: 30px; color: var(--text-muted);">No se encontraron agentes con los filtros indicados.</div>`;
+    } else {
+      lista.forEach(p => {
+        const leg = String(p.legajo).trim();
+        const activo = p.activo !== false;
+        const turno = p.grupo_sap_actual ? this.store.turnos.get(p.grupo_sap_actual) : null;
+        const grupoLabel = p.grupo_sap_actual
+          ? (turno && turno.etiqueta_corta ? `${p.grupo_sap_actual} (${turno.etiqueta_corta})` : p.grupo_sap_actual)
+          : 'Sin asignar';
+
+        htmlCards += `
+          <div class="personal-card" data-legajo="${leg}" style="${!activo ? 'opacity: 0.65; background-color: #f8fafc; border-left: 4px solid #94a3b8;' : ''}">
+            <div class="card-header">
+              <div>
+                <div class="card-title"><b>${p.apellido}</b>, ${p.nombre} <span style="color: var(--text-muted); font-size: 12px;">(${leg})</span></div>
+                <div class="card-dates">${p.categoria || 'Sin categoría'}</div>
+              </div>
+              <span class="card-badge" style="background-color: ${activo ? '#dcfce7' : '#e2e8f0'}; color: ${activo ? '#15803d' : '#475569'}; border: 1px solid ${activo ? '#86efac' : '#cbd5e1'};">
+                ${activo ? 'ACTIVO' : 'INACTIVO'}
+              </span>
+            </div>
+            <div class="personal-card-meta">
+              <span>🏢 <b>${p.sector_actual || '—'}</b></span>
+              <span>🔄 <b>${grupoLabel}</b></span>
+              ${p.celular ? `<span>📱 ${p.celular}</span>` : ''}
+              ${p.localidad ? `<span>📍 ${p.localidad}</span>` : ''}
+            </div>
+          </div>
+        `;
+      });
+    }
+    cardsCont.innerHTML = htmlCards;
 
     this.attachTableEvents();
   }
@@ -324,16 +443,49 @@ export class PersonalView {
     const selSec = this.container.querySelector("#sel-pers-sector");
     const selGrp = this.container.querySelector("#sel-pers-grupo");
     const chkInactivos = this.container.querySelector("#chk-pers-inactivos");
+    const btnToggleVista = this.container.querySelector("#btn-pers-toggle-vista");
     const btnNuevo = this.container.querySelector("#btn-pers-nuevo");
 
-    if (inpBuscar) inpBuscar.addEventListener("input", (e) => { this.filtroTexto = e.target.value; this.renderTabla(); });
-    if (selSec) selSec.addEventListener("change", (e) => { this.filtroSector = e.target.value; this.renderTabla(); });
-    if (selGrp) selGrp.addEventListener("change", (e) => { this.filtroGrupo = e.target.value; this.renderTabla(); });
-    if (chkInactivos) chkInactivos.addEventListener("change", (e) => { this.mostrarInactivos = e.target.checked; this.renderTabla(); });
+    if (inpBuscar) inpBuscar.addEventListener("input", (e) => { this.filtroTexto = e.target.value; this.renderTablaOCards(); });
+    if (selSec) selSec.addEventListener("change", (e) => { this.filtroSector = e.target.value; this.renderTablaOCards(); });
+    if (selGrp) selGrp.addEventListener("change", (e) => { this.filtroGrupo = e.target.value; this.renderTablaOCards(); });
+    if (chkInactivos) chkInactivos.addEventListener("change", (e) => { this.mostrarInactivos = e.target.checked; this.renderTablaOCards(); });
+
+    if (btnToggleVista) {
+      btnToggleVista.addEventListener("click", () => {
+        this.vistaTarjetas = !this.vistaTarjetas;
+        btnToggleVista.textContent = this.vistaTarjetas ? '📊 Tabla' : '📱 Tarjetas';
+        const tc = this.container.querySelector("#pers-table-container");
+        const cc = this.container.querySelector("#pers-cards-container");
+        if (tc && cc) {
+          tc.style.display = this.vistaTarjetas ? 'none' : 'block';
+          cc.style.display = this.vistaTarjetas ? 'flex' : 'none';
+        }
+      });
+    }
 
     if (btnNuevo) btnNuevo.addEventListener("click", () => this.abrirModalCRUD(null));
 
-    // Modal eventos
+    // Modal Detalle eventos
+    const modalDetalle = this.container.querySelector("#modal-detalle-personal");
+    const btnCerrarDetalle = this.container.querySelector("#btn-cerrar-modal-detalle-personal");
+    const btnCerrarDetalleFooter = this.container.querySelector("#btn-cerrar-detalle-footer");
+    const btnDetalleEditar = this.container.querySelector("#btn-detalle-editar");
+
+    const cerrarDetalle = () => {
+      if (modalDetalle) modalDetalle.classList.remove("active");
+    };
+    if (btnCerrarDetalle) btnCerrarDetalle.addEventListener("click", cerrarDetalle);
+    if (btnCerrarDetalleFooter) btnCerrarDetalleFooter.addEventListener("click", cerrarDetalle);
+    if (btnDetalleEditar) {
+      btnDetalleEditar.addEventListener("click", () => {
+        const ag = this.agenteEnDetalle;
+        cerrarDetalle();
+        if (ag) this.abrirModalCRUD(ag);
+      });
+    }
+
+    // Modal CRUD eventos
     const modal = this.container.querySelector("#modal-crud-personal");
     const btnCerrar = this.container.querySelector("#btn-cerrar-modal-personal");
     const btnCancelar = this.container.querySelector("#btn-cancelar-modal-personal");
@@ -356,18 +508,149 @@ export class PersonalView {
           this.columnaOrden = col;
           this.ordenAscendente = true;
         }
-        this.renderTabla();
+        this.renderTablaOCards();
       });
     });
 
-    // Botones de edición
-    this.container.querySelectorAll(".btn-editar-agente").forEach(btn => {
-      btn.addEventListener("click", () => {
-        const leg = btn.dataset.legajo;
-        const ag = this.store.personal.find(p => String(p.legajo).trim() === leg);
-        if (ag) this.abrirModalCRUD(ag);
+    const abrirDetallePorLegajo = (leg) => {
+      const ag = this.store.personal.find(p => String(p.legajo).trim() === leg);
+      if (ag) this.abrirModalDetalle(ag);
+    };
+
+    // Clic en fila de tabla -> abrir vista detalle (no editar directamente)
+    this.container.querySelectorAll("tr.fila-personal-clickable").forEach(tr => {
+      tr.addEventListener("click", () => {
+        abrirDetallePorLegajo(tr.dataset.legajo);
       });
     });
+
+    // Botón Ver en tabla
+    this.container.querySelectorAll(".btn-ver-agente").forEach(btn => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        abrirDetallePorLegajo(btn.dataset.legajo);
+      });
+    });
+
+    // Clic en tarjeta de personal -> abrir vista detalle
+    this.container.querySelectorAll(".personal-card").forEach(card => {
+      card.addEventListener("click", () => {
+        abrirDetallePorLegajo(card.dataset.legajo);
+      });
+    });
+  }
+
+  abrirModalDetalle(agente) {
+    if (!agente) return;
+    this.agenteEnDetalle = agente;
+
+    const modal = this.container.querySelector("#modal-detalle-personal");
+    const titulo = this.container.querySelector("#modal-detalle-pers-titulo");
+    const body = this.container.querySelector("#modal-detalle-pers-body");
+    const btnWa = this.container.querySelector("#btn-detalle-whatsapp");
+    const btnEditar = this.container.querySelector("#btn-detalle-editar");
+
+    const leg = String(agente.legajo || '').trim();
+    const activo = agente.activo !== false;
+    const turno = agente.grupo_sap_actual ? this.store.turnos.get(agente.grupo_sap_actual) : null;
+    const grupoTexto = agente.grupo_sap_actual
+      ? (turno ? `[${agente.grupo_sap_actual}] ${turno.descripcion || turno.etiqueta_corta || ''}`.trim() : agente.grupo_sap_actual)
+      : '—';
+
+    if (titulo) {
+      titulo.textContent = `[${leg}] ${agente.apellido || ''}, ${agente.nombre || ''}`;
+    }
+
+    if (body) {
+      body.innerHTML = `
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--border-light);">
+          <div>
+            <div style="font-size: 16px; font-weight: 700; color: var(--text-main);">${agente.apellido || ''}, ${agente.nombre || ''}</div>
+            <div style="font-size: 12px; color: var(--text-muted);">${agente.categoria || 'Sin categoría asignada'}</div>
+          </div>
+          <span class="brand-badge" style="background-color: ${activo ? '#16a34a' : '#94a3b8'}; font-size: 11px; padding: 4px 10px;">
+            ${activo ? 'ACTIVO' : 'INACTIVO'}
+          </span>
+        </div>
+
+        <div class="detalle-personal-grid">
+          <div class="detalle-item">
+            <span class="detalle-label">Legajo</span>
+            <span class="detalle-value">${leg || '—'}</span>
+          </div>
+          <div class="detalle-item">
+            <span class="detalle-label">CUIL</span>
+            <span class="detalle-value">${agente.cuil || '—'}</span>
+          </div>
+          <div class="detalle-item">
+            <span class="detalle-label">Sector Actual</span>
+            <span class="detalle-value">${agente.sector_actual || '—'}</span>
+          </div>
+          <div class="detalle-item">
+            <span class="detalle-label">Grupo / Turno SAP</span>
+            <span class="detalle-value">${grupoTexto}</span>
+          </div>
+          <div class="detalle-item">
+            <span class="detalle-label">Ingreso a Empresa</span>
+            <span class="detalle-value">${agente.ingreso_empresa ? parseFechaISO(agente.ingreso_empresa) : '—'}</span>
+          </div>
+          <div class="detalle-item">
+            <span class="detalle-label">Ingreso al PCT</span>
+            <span class="detalle-value">${agente.ingreso_pct ? parseFechaISO(agente.ingreso_pct) : '—'}</span>
+          </div>
+          <div class="detalle-item">
+            <span class="detalle-label">Fecha de Nacimiento</span>
+            <span class="detalle-value">${agente.fecha_nacimiento ? parseFechaISO(agente.fecha_nacimiento) : '—'}</span>
+          </div>
+          <div class="detalle-item">
+            <span class="detalle-label">Celular</span>
+            <span class="detalle-value">${agente.celular || '—'}</span>
+          </div>
+          <div class="detalle-item">
+            <span class="detalle-label">Teléfono Emergencia</span>
+            <span class="detalle-value">${agente.telefono_emergencia || '—'}</span>
+          </div>
+          <div class="detalle-item">
+            <span class="detalle-label">Email</span>
+            <span class="detalle-value">${agente.mail || '—'}</span>
+          </div>
+          <div class="detalle-item">
+            <span class="detalle-label">Localidad</span>
+            <span class="detalle-value">${agente.localidad || '—'}</span>
+          </div>
+          <div class="detalle-item">
+            <span class="detalle-label">Domicilio</span>
+            <span class="detalle-value">${agente.domicilio || '—'}</span>
+          </div>
+        </div>
+      `;
+    }
+
+    // Configurar botón de WhatsApp
+    if (btnWa) {
+      const telNorm = normalizarTelefonoWhatsApp(agente.celular);
+      if (telNorm) {
+        btnWa.href = `https://wa.me/${telNorm}`;
+        btnWa.classList.remove("disabled");
+        btnWa.removeAttribute("aria-disabled");
+        btnWa.title = `Escribir por WhatsApp a ${agente.celular}`;
+        btnWa.onclick = null;
+      } else {
+        btnWa.href = "#";
+        btnWa.classList.add("disabled");
+        btnWa.setAttribute("aria-disabled", "true");
+        btnWa.title = "Sin número de celular registrado";
+        btnWa.onclick = (e) => e.preventDefault();
+      }
+    }
+
+    // Mostrar botón Editar solo si el rol tiene permiso
+    if (btnEditar) {
+      const puedeEditar = this.store.tienePermiso('personal', 'editar');
+      btnEditar.style.display = puedeEditar ? 'inline-flex' : 'none';
+    }
+
+    if (modal) modal.classList.add("active");
   }
 
   abrirModalCRUD(agente) {

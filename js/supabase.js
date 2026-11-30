@@ -1,5 +1,6 @@
 // supabase.js - Cliente Oficial Supabase v2, Autenticación RBAC y Caché Offline
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+import { APP_VERSION_TAG } from './version.js';
 
 // Configuración por defecto del proyecto CRONO
 const DEFAULT_SUPABASE_URL = "https://uhgwivolgwwmzcaliepk.supabase.co";
@@ -833,7 +834,7 @@ export class WebDataStore {
         registro_id: String(registroId || ''),
         datos_anteriores: datosAnteriores || null,
         datos_nuevos: datosNuevos || null,
-        app_version: '1.0.0-web',
+        app_version: APP_VERSION_TAG,
         sync_status: 'synced'
       });
     } catch (e) {

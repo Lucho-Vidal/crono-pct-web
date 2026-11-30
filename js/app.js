@@ -27,6 +27,7 @@ import { SabanaView } from './views/sabana.js';
 import { NovedadesView } from './views/novedades.js';
 import { PersonalView } from './views/personal.js';
 import { LicenciasView } from './views/licencias.js';
+import { APP_VERSION } from './version.js';
 
 class AppController {
   constructor() {
@@ -44,6 +45,7 @@ class AppController {
   }
 
   async init() {
+    this.renderVersionLabels();
     this.registerServiceWorker();
     this.attachPWAInstall();
     this.attachNetworkStatus();
@@ -58,6 +60,13 @@ class AppController {
     } else {
       await this.iniciarSistema(session);
     }
+  }
+
+  renderVersionLabels() {
+    const headerBadge = document.getElementById('app-version-badge');
+    if (headerBadge) headerBadge.textContent = `v${APP_VERSION}`;
+    const loginLabel = document.getElementById('login-version-label');
+    if (loginLabel) loginLabel.textContent = `Versión Web Progresiva · v${APP_VERSION}`;
   }
 
   attachModalBackdropEvents() {

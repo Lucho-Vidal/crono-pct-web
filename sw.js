@@ -1,5 +1,5 @@
-// Service Worker para CRONO-WEB (PWA v1.1.1)
-const CACHE_NAME = 'crono-pwa-v1.1.1';
+// Service Worker para CRONO-WEB (PWA v1.2.0)
+const CACHE_NAME = 'crono-pwa-v1.2.0';
 
 const ASSETS_TO_CACHE = [
   './',
@@ -7,6 +7,7 @@ const ASSETS_TO_CACHE = [
   './manifest.json',
   './favicon.ico',
   './css/styles.css',
+  './js/version.js',
   './js/app.js',
   './js/supabase.js',
   './js/webauthn.js',
